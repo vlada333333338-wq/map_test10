@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Пріоритет оповіщення в радіусі — Черкаська область</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Оцінка кризової ситуації: кого попереджати першими</h1>
+  <p>Постав точку, задай радіус і тип ситуації. Нейромережі оцінять небезпеку й вразливість кожного будинку та відсортують адреси за пріоритетом оповіщення. Дані — OpenStreetMap.</p>
+</header>
+
+<div class="wrap">
+  <div class="panel">
+    <label for="coords">Координати центру</label>
+    <input id="coords" placeholder="49.4444, 32.0598" value="49.4444, 32.0598">
+    <div class="hint">Широта, довгота — можна вставити прямо з Google Maps або клацнути по карті.</div>
+    <button class="secondary" id="locate" style="width:100%;margin-top:8px">📍 Моє місцезнаходження</button>
+
+    <label>Радіус</label>
+    <div class="row">
+      <input id="radius" type="number" min="1" step="any" value="500">
+      <select id="unit">
+        <option value="1">м</option>
+        <option value="1000">км</option>
+      </select>
+    </div>
+    <div class="hint">До 2,5 км — швидко. Більший радіус іде через інший сервер, який буває перевантажений.</div>
+
+    <label for="hazard">Тип ситуації</label>
+    <select id="hazard" style="width:100%"></select>
+
+    <button class="primary" id="go">Знайти й оцінити адреси</button>
+    <div id="status"></div>
+
+    <div class="model-box">
+      <div class="model-head">
+        <b>Нейромережі</b>
+        <span id="modelState">навчаються…</span>
+      </div>
+      <div class="row" style="margin-top:6px">
+        <label for="seed" style="margin:8px 0 0;flex:0 0 auto">seed</label>
+        <input id="seed" type="number" value="1" step="1" style="max-width:80px">
+        <button class="secondary" id="retrain">Перенавчити</button>
+      </div>
+      <div id="modelReport" class="hint"></div>
+    </div>
+  </div>
+  <div id="map"></div>
+</div>
+
+<div class="results panel">
+  <div class="results-head">
+    <h2 id="count">Адреси за пріоритетом оповіщення</h2>
+    <input id="filter" placeholder="Фільтр (вулиця, номер, тип…)">
+    <button class="secondary" id="copy">Копіювати</button>
+    <button class="secondary" id="csv">Завантажити CSV</button>
+  </div>
+  <div class="legend">
+    Пріоритет: <span class="sw" style="background:#c92a2a"></span> найвищий
+    <span class="sw" style="background:#f08c00"></span> високий
+    <span class="sw" style="background:#fab005"></span> середній
+    <span class="sw" style="background:#69b34c"></span> низький.
+    Поверхи з «≈» — у OSM не вказано, взято типове значення.
+  </div>
+  <div class="tablebox">
+    <table>
+      <thead><tr>
+        <th data-k="rank">№</th>
+        <th data-k="priority">Пріоритет</th>
+        <th data-k="danger">Небезпека</th>
+        <th data-k="vuln">Вразливість</th>
+        <th data-k="typeName">Тип будинку</th>
+        <th data-k="levels">Поверхів</th>
+        <th data-k="city">Населений пункт</th>
+        <th data-k="street">Вулиця</th>
+        <th data-k="house">Будинок</th>
+        <th data-k="dist">Відстань, м</th>
+      </tr></thead>
+      <tbody id="tbody"><tr><td colspan="10" class="empty">Ще нічого не шукали.</td></tr></tbody>
+    </table>
+  </div>
+</div>
+
+<div class="results panel">
+  <div class="results-head">
+    <h2>Що вивчили мережі шару 1</h2>
+  </div>
+  <div class="charts">
+    <div>
+      <canvas id="dangerChart" width="460" height="240"></canvas>
+      <div class="hint">Небезпека залежно від відстані (частка радіуса). Суцільна лінія — відповідь мережі, пунктир — експертне правило, з якого генерувались навчальні приклади.</div>
+    </div>
+    <div>
+      <canvas id="vulnChart" width="460" height="240"></canvas>
+      <div class="hint">Вразливість різних типів будинків залежно від поверховості (відповідь мережі).</div>
+    </div>
+  </div>
+</div>
+
+<div class="results panel">
+  <div class="results-head">
+    <h2>Перевірка відтворюваності</h2>
+    <label for="runs" style="margin:0">запусків</label>
+    <input id="runs" type="number" value="5" min="2" max="20" style="max-width:70px">
+    <button class="primary" id="repro" style="width:auto;margin:0">Навчити кілька разів і порівняти</button>
+  </div>
+  <div class="hint" style="margin-bottom:10px">Мережі навчаються заново з seed 1, 2, 3… — щоразу інші навчальні приклади, інші початкові ваги й інший порядок навчання. Якщо пріоритети майже не змінюються, результат відтворюваний. Перевіряються адреси з останнього пошуку (або тестовий набір будинків, якщо пошуку ще не було).</div>
+  <div id="reproOut"></div>
+</div>
+
+<script src="js/nn.js"></script>
+<script src="js/models.js"></script>
+<script src="js/reproducibility.js"></script>
+<script src="js/osm.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
